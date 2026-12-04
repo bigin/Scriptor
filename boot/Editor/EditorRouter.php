@@ -6,7 +6,9 @@ namespace Scriptor\Boot\Editor;
 
 use Imanager\Files\FileStorage;
 use Imanager\Files\ImageProcessor;
+use Imanager\Storage\FieldRepository;
 use Imanager\Storage\FileRepository;
+use Imanager\Storage\ItemRepository;
 use Imanager\Validation\Sanitizer as ImanagerSanitizer;
 use League\Container\Container;
 use Scriptor\Boot\Editor\Api\UploadEndpoint;
@@ -102,6 +104,8 @@ final class EditorRouter
             $this->container->get(FileStorage::class),
             $this->container->get(ImanagerSanitizer::class),
             $this->container->get(ImageProcessor::class),
+            $this->container->get(FieldRepository::class),
+            $this->container->get(ItemRepository::class),
         );
         $endpoint->handle($_SERVER['REQUEST_METHOD'] ?? 'GET');
     }

@@ -4,82 +4,160 @@ declare(strict_types=1);
 
 namespace Scriptor\Boot\Editor\Auth;
 
-use Imanager\Http\SessionStore;
-
 /**
- * IP-scoped failed-login counter persisted in the editor session.
- * Locks the IP out for `lockoutMinutes` once `maxAttempts` failures
- * are recorded; a successful login or a passing `tick()` after the
- * lockout window resets the counter.
+ * Server-side failed-login counter.
+ *
+ * State lives in the application database, keyed by things the client
+ * cannot choose: the connecting address and the account name being
+ * tried. A request without a session cookie, or with a fresh one for
+ * every guess, hits the same counters.
+ *
+ * Two buckets are kept per attempt:
+ *
+ *   - address: locks after `maxAttempts` attempts. IPv6 clients are
+ *     grouped by /64, since one client controls that whole range.
+ *   - account: locks after `maxAttempts * ACCOUNT_FACTOR` attempts
+ *     from any address. The higher ceiling slows a distributed guesser
+ *     without letting a single address lock the owner out at once.
+ *
+ * A lock lasts `lockoutMinutes`; a counter that sees no attempt for
+ * that long starts over. Attempts are counted before the password is
+ * checked (see {@see registerAttempt()}), so parallel requests cannot
+ * overshoot the limit. A successful login clears both buckets.
  */
 final readonly class LoginAttempts
 {
-    private const SESSION_KEY = 'login_attempts';
+    private const TABLE = 'scriptor_login_attempts';
+    private const ACCOUNT_FACTOR = 4;
+
+    private int $maxAttempts;
+    private int $lockoutSeconds;
 
     public function __construct(
-        private SessionStore $session,
-        private int $maxAttempts = 5,
-        private int $lockoutMinutes = 5,
-    ) {}
+        private \PDO $pdo,
+        int $maxAttempts = 5,
+        int $lockoutMinutes = 5,
+    ) {
+        $this->maxAttempts    = max(1, $maxAttempts);
+        $this->lockoutSeconds = max(1, $lockoutMinutes) * 60;
+    }
 
-    public function isAllowed(string $ip): bool
+    public function isLocked(string $ip, string $username = ''): bool
     {
-        $state = $this->state($ip);
-        if ($state['attempts'] < $this->maxAttempts) {
-            return true;
-        }
-        if ($state['locked_until'] > 0 && time() >= $state['locked_until']) {
-            $this->reset();
-            return true;
+        foreach ($this->buckets($ip, $username) as $bucket => $limit) {
+            if ($this->activeAttempts($bucket) >= $limit) {
+                return true;
+            }
         }
         return false;
     }
 
-    public function recordFailure(string $ip): void
+    /**
+     * Count one login attempt against both buckets. Returns false when
+     * the attempt exceeds a limit and the password must not be checked.
+     */
+    public function registerAttempt(string $ip, string $username = ''): bool
     {
-        $state = $this->state($ip);
-        $state['attempts']++;
-        if ($state['attempts'] >= $this->maxAttempts) {
-            $state['locked_until'] = time() + ($this->lockoutMinutes * 60);
+        $this->ensureTable();
+        $now   = time();
+        $stale = $now - $this->lockoutSeconds;
+
+        $this->pdo->prepare('DELETE FROM ' . self::TABLE . ' WHERE last_attempt <= :stale')
+            ->execute(['stale' => $stale]);
+
+        $statement = $this->pdo->prepare(
+            'INSERT INTO ' . self::TABLE . ' (bucket, attempts, last_attempt) VALUES (:bucket, 1, :now)
+             ON CONFLICT(bucket) DO UPDATE SET attempts = attempts + 1, last_attempt = :now2',
+        );
+
+        // The increment is atomic; reading the count back afterwards can
+        // only see the same or a higher value, which errs towards locking.
+        // (No RETURNING: it needs SQLite 3.35, older hosts ship less.)
+        $allowed = true;
+        foreach ($this->buckets($ip, $username) as $bucket => $limit) {
+            $statement->execute(['bucket' => $bucket, 'now' => $now, 'now2' => $now]);
+            if ($this->activeAttempts($bucket) > $limit) {
+                $allowed = false;
+            }
         }
-        $this->session->set(self::SESSION_KEY, $state);
+        return $allowed;
     }
 
-    public function remainingAttempts(string $ip): int
+    public function remainingAttempts(string $ip, string $username = ''): int
     {
-        $state = $this->state($ip);
-        return max(0, $this->maxAttempts - $state['attempts']);
+        $remaining = \PHP_INT_MAX;
+        foreach ($this->buckets($ip, $username) as $bucket => $limit) {
+            $remaining = min($remaining, $limit - $this->activeAttempts($bucket));
+        }
+        return max(0, $remaining);
     }
 
     public function lockoutMinutes(): int
     {
-        return $this->lockoutMinutes;
+        return intdiv($this->lockoutSeconds, 60);
     }
 
-    public function reset(): void
+    public function clear(string $ip, string $username = ''): void
     {
-        $this->session->remove(self::SESSION_KEY);
+        $this->ensureTable();
+        $statement = $this->pdo->prepare('DELETE FROM ' . self::TABLE . ' WHERE bucket = :bucket');
+        foreach (array_keys($this->buckets($ip, $username)) as $bucket) {
+            $statement->execute(['bucket' => $bucket]);
+        }
     }
 
     /**
-     * @return array{ip: string, attempts: int, locked_until: int}
+     * @return array<string, int> bucket key => attempt limit
      */
-    private function state(string $ip): array
+    private function buckets(string $ip, string $username): array
     {
-        $stored = $this->session->get(self::SESSION_KEY);
-        if (
-            \is_array($stored)
-            && ($stored['ip'] ?? null) === $ip
-            && \is_int($stored['attempts'] ?? null)
-        ) {
-            return [
-                'ip'           => $ip,
-                'attempts'     => $stored['attempts'],
-                'locked_until' => (int) ($stored['locked_until'] ?? 0),
-            ];
+        $buckets = ['ip:' . self::addressKey($ip) => $this->maxAttempts];
+        $username = mb_strtolower(trim($username));
+        if ($username !== '') {
+            $buckets['user:' . hash('sha256', $username)] = $this->maxAttempts * self::ACCOUNT_FACTOR;
         }
-        $fresh = ['ip' => $ip, 'attempts' => 0, 'locked_until' => 0];
-        $this->session->set(self::SESSION_KEY, $fresh);
-        return $fresh;
+        return $buckets;
+    }
+
+    private function activeAttempts(string $bucket): int
+    {
+        $this->ensureTable();
+        $statement = $this->pdo->prepare(
+            'SELECT attempts FROM ' . self::TABLE . ' WHERE bucket = :bucket AND last_attempt > :stale',
+        );
+        $statement->execute(['bucket' => $bucket, 'stale' => time() - $this->lockoutSeconds]);
+        $attempts = $statement->fetchColumn();
+        $statement->closeCursor();
+        return $attempts === false ? 0 : (int) $attempts;
+    }
+
+    private function ensureTable(): void
+    {
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS ' . self::TABLE . ' (
+                bucket TEXT PRIMARY KEY,
+                attempts INTEGER NOT NULL,
+                last_attempt INTEGER NOT NULL
+            ) WITHOUT ROWID',
+        );
+    }
+
+    /**
+     * IPv4 addresses key as themselves; IPv6 addresses key as their
+     * /64 network. Anything unparseable shares one bucket.
+     */
+    private static function addressKey(string $ip): string
+    {
+        $packed = @inet_pton($ip);
+        if ($packed === false) {
+            return 'invalid';
+        }
+        if (\strlen($packed) === 16 && str_starts_with($packed, "\0\0\0\0\0\0\0\0\0\0\xff\xff")) {
+            return (string) inet_ntop(substr($packed, 12)); // IPv4-mapped
+        }
+        if (\strlen($packed) === 16) {
+            return bin2hex(substr($packed, 0, 8)) . '/64';
+        }
+        return $ip;
     }
 }

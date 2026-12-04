@@ -16,6 +16,11 @@
     RewriteCond %{REQUEST_URI} (^|/)\.[^/]*($|/.*$)
     RewriteRule ^ - [F,L]
 
+    # Uploads are data, never code. Refuse any script-like name in the
+    # uploads tree, including double extensions (shell.php.jpg), so a
+    # file that slipped past the upload policy still cannot execute.
+    RewriteRule ^uploads/.*\.(?:php[0-9]*|phtml|phar|pht|phps|cgi|pl|py|rb|sh)(?:\.|$) - [F,L,NC]
+
     # Front controller — everything that isn't a real file or directory
     # goes to index.php. The PHP-level delegation in index.php routes
     # `/<admin_path>/*` to the editor entry without needing an Apache

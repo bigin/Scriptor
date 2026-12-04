@@ -82,7 +82,7 @@ final class CoreEditorPlugin implements Plugin
                     $c->get(ItemRepository::class),
                 ),
                 new LoginAttempts(
-                    $e->session,
+                    $c->get(\PDO::class),
                     maxAttempts: (int) ($e->config['maxFailedAccessAttempts'] ?? 5),
                     lockoutMinutes: (int) ($e->config['accessLockoutDuration'] ?? 5),
                 ),

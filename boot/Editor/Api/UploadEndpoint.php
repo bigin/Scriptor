@@ -11,7 +11,9 @@ use Imanager\Files\UploadConstraints;
 use Imanager\Files\UploadedFile;
 use Imanager\Files\UploadException;
 use Imanager\Files\UploadHandler;
+use Imanager\Storage\FieldRepository;
 use Imanager\Storage\FileRepository;
+use Imanager\Storage\ItemRepository;
 use Imanager\Validation\Sanitizer as ImanagerSanitizer;
 use Scriptor\Boot\Editor\Editor;
 use Scriptor\Boot\Files\DirectoryCleanup;
@@ -55,6 +57,8 @@ final class UploadEndpoint
         private readonly FileStorage $storage,
         private readonly ImanagerSanitizer $sanitizer,
         private readonly ImageProcessor $images,
+        private readonly FieldRepository $fields,
+        private readonly ItemRepository $items,
     ) {}
 
     public function handle(string $method): never
@@ -76,6 +80,19 @@ final class UploadEndpoint
             $this->error(400, 'itemId and fieldId are required (>= 1)');
         }
 
+        // The upload policy comes from the owning field, never from the
+        // request: only upload-type fields qualify, and only for an item
+        // of the field's own category.
+        $field = $this->fields->find($fieldId);
+        $constraints = $field === null ? null : UploadPolicy::constraintsFor($field);
+        if ($field === null || $constraints === null) {
+            $this->error(400, 'Field does not accept uploads');
+        }
+        $item = $this->items->find($itemId);
+        if ($item === null || $item->categoryId !== $field->categoryId) {
+            $this->error(400, 'Item does not exist or does not own this field');
+        }
+
         // Accept either the explicit `file` field we tell FilePond to use
         // or its default `filepond` field name, so cURL smokes and other
         // multipart clients keep working without configuration.
@@ -90,7 +107,10 @@ final class UploadEndpoint
             $this->error(400, $e->getMessage());
         }
 
-        $constraints = self::constraintsFor($upload->declaredMime);
+        if (UploadPolicy::hasScriptSegment($upload->name)) {
+            $this->error(400, 'File name contains a script extension');
+        }
+
         $handler = new UploadHandler($this->storage, $this->files, $this->sanitizer, $this->images);
 
         try {
@@ -199,17 +219,6 @@ final class UploadEndpoint
         if ($name === '' || $value === '' || ! $this->editor->csrf->validate($name, $value)) {
             $this->error(403, 'CSRF token invalid');
         }
-    }
-
-    /**
-     * Picks a per-mime constraint set. Image mimes get the bundled
-     * `UploadConstraints::images()` policy (8 MB, gif/jpg/png/webp);
-     * everything else falls back to the permissive default with a
-     * 10 MB cap.
-     */
-    private static function constraintsFor(string $mime): UploadConstraints
-    {
-        return str_starts_with($mime, 'image/') ? UploadConstraints::images() : new UploadConstraints();
     }
 
     /**

@@ -253,6 +253,16 @@ the plugin never lands in `vendor/`.
 - The install command only runs from the command line. A misconfig
   that exposed `bin/scriptor` over HTTP would still be refused at
   the SAPI check on the first line of the script.
+- Failed logins are counted in the database per client address and
+  per account, so they cannot be reset by dropping the session cookie.
+  The limits are `maxFailedAccessAttempts` and `accessLockoutDuration`
+  in the config. The client address is `REMOTE_ADDR`: behind a reverse
+  proxy, let the web server resolve it (nginx `real_ip`, as the bundled
+  Docker config does, or Apache `mod_remoteip`), otherwise every
+  visitor counts as the proxy.
+- Editor uploads are limited to images, PDF and ZIP, checked by
+  extension and content on the server. `public/.htaccess` additionally
+  refuses script-like file names under `uploads/`.
 - There is no default admin password. The command rejects passwords
   under 8 characters and a small blocklist of obvious defaults.
   The editor's login flow rate-limits failed attempts via
