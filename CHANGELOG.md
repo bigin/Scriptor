@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.2.1 (2026-12-04) — Security: upload allow-list + login throttling
 
 Security fixes for the two findings reported in #128. Upgrading is
 recommended for every install; Apache installs are the ones exposed to
-code execution.
+code execution. No breaking changes since 2.2.0.
 
 ### Security
 
