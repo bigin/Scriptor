@@ -60,10 +60,9 @@ final class AuthModule implements Module
         }
 
         $ip = self::clientIp();
-        if (! $this->attempts->isAllowed($ip)) {
-            $this->editor->addMsg('error', $this->t('error_max_login_attempts', [
-                'count' => (string) $this->attempts->lockoutMinutes(),
-            ]));
+        $username = $this->editor->sanitizer->text($this->editor->input->postString('username'));
+        if ($this->attempts->isLocked($ip, $username)) {
+            $this->lockedMsg();
             return;
         }
 
@@ -75,36 +74,44 @@ final class AuthModule implements Module
             return;
         }
 
-        $username = $this->editor->sanitizer->text($this->editor->input->postString('username'));
-        $password = $this->editor->input->postString('password');
-        if ($username === '' || $password === '') {
-            $this->attempts->recordFailure($ip);
-            $this->editor->addMsg('error', $this->t('error_login', [
-                'count' => (string) $this->attempts->remainingAttempts($ip),
-            ]));
+        // Count the attempt before looking at the password, so a burst
+        // of parallel requests cannot get more guesses than the limit.
+        if (! $this->attempts->registerAttempt($ip, $username)) {
+            $this->lockedMsg();
             return;
         }
 
-        $user = $this->users->findByName($username);
+        $password = $this->editor->input->postString('password');
+        $user = ($username === '' || $password === '') ? null : $this->users->findByName($username);
         $hash = self::extractHash($user?->data->get('password'));
         if ($user === null || $hash === null || ! password_verify($password, $hash)) {
-            $this->attempts->recordFailure($ip);
-            $remaining = $this->attempts->remainingAttempts($ip);
-            $key = $remaining > 0 ? 'error_login' : 'error_max_login_attempts';
-            $this->editor->addMsg('error', $this->t($key, [
-                'count' => $remaining > 0
-                    ? (string) $remaining
-                    : (string) $this->attempts->lockoutMinutes(),
-            ]));
+            $remaining = $this->attempts->remainingAttempts($ip, $username);
+            if ($remaining < 1) {
+                $this->lockedMsg();
+                return;
+            }
+            $this->editor->addMsg('error', $this->t('error_login', ['count' => (string) $remaining]));
             return;
         }
 
+        $this->attempts->clear($ip, $username);
+        // New session id for the authenticated session, so an id that
+        // was known before login is worthless afterwards.
+        if (session_status() === \PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
         $this->editor->session->set('loggedin', true);
         $this->editor->session->set('userid', $user->id);
         $this->editor->csrf->clear();
-        $this->attempts->reset();
         $this->editor->flashMsg('success', $this->t('successful_login'));
         $this->editor->redirect($this->editor->siteUrl . '/');
+    }
+
+    private function lockedMsg(): void
+    {
+        $this->editor->addMsg('error', $this->t('error_max_login_attempts', [
+            'count' => (string) $this->attempts->lockoutMinutes(),
+        ]));
     }
 
     private function logoutAction(): void
@@ -185,21 +192,18 @@ final class AuthModule implements Module
         return null;
     }
 
+    /**
+     * The connecting address as the web server reports it. Forwarding
+     * headers (`X-Forwarded-For`, `Client-IP`) are client-controlled
+     * and deliberately not read here: behind a reverse proxy, resolve
+     * the real client address in the web server (nginx `real_ip`,
+     * Apache `mod_remoteip`), which only trusts the proxy's own hops.
+     */
     private static function clientIp(): string
     {
-        $candidates = [
-            $_SERVER['HTTP_CLIENT_IP']        ?? null,
-            $_SERVER['HTTP_X_FORWARDED_FOR']  ?? null,
-            $_SERVER['REMOTE_ADDR']           ?? null,
-        ];
-        foreach ($candidates as $candidate) {
-            if (! \is_string($candidate) || $candidate === '') {
-                continue;
-            }
-            $candidate = trim(explode(',', $candidate)[0]);
-            if (filter_var($candidate, \FILTER_VALIDATE_IP) !== false) {
-                return $candidate;
-            }
+        $ip = $_SERVER['REMOTE_ADDR'] ?? null;
+        if (\is_string($ip) && filter_var($ip, \FILTER_VALIDATE_IP) !== false) {
+            return $ip;
         }
         return '0.0.0.0';
     }

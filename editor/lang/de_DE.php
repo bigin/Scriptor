@@ -29,7 +29,7 @@ $i18n = [
 	'settings_page_text' => 'Die Standard-Einstellungen werden in der Datei <mark class="uk-text-nowrap">data/settings/scriptor-config.php</mark> gespeichert.<br><br>WICHTIG: Wenn Sie Ihre Konfiguration dauerhaft beibehalten möchten, können Sie Änderungen an der Datei <mark class="uk-text-nowrap">custom.scriptor-config.php</mark> vornehmen, die sich ebenfalls im selben Verzeichnis befindet. Vor der Verwendung sollten Sie jedoch daran denken, die Datei in <mark class="nowrap">custom.scriptor-config.php</mark> umzubenennen (ohne das <mark></mark> Präfix/Unterstrich).',
 	'profile_menu' => 'Profil',
 	'error_login' => 'Die von Ihnen angegebenen Zugangsdaten waren nicht korrekt. Sie haben noch [[count]] Versuche.',
-	'error_max_login_attempts' => 'Sie haben die maximale Anzahl der Login-Versuche erreicht. Beenden Sie Ihren Browser und versuchen Sie es erneut oder versuchen Sie es in [[count]] Minuten wieder.',
+	'error_max_login_attempts' => 'Sie haben die maximale Anzahl der Login-Versuche erreicht. Bitte versuchen Sie es in [[count]] Minuten wieder.',
 	'error_cookie' => 'Die Verwendung von Session-Cookie ist zwingend erforderlich.',
 	'error_module_not_found' => 'Fehler: Modul <mark>[[module]]</mark> wurde nicht gefunden.',
 	'error_module' => 'Module-Error',

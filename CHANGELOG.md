@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+Security fixes for the two findings reported in #128. Upgrading is
+recommended for every install; Apache installs are the ones exposed to
+code execution.
+
+### Security
+
+- **Editor uploads are checked against a server-side allow-list.** The
+  upload endpoint (`POST /editor/api/upload`) picked its policy from the
+  MIME type the client declared, and any non-image value selected a
+  policy with empty allow-lists, which accepts everything. A logged-in
+  editor user could store a `.php` file under `public/uploads/` and, on
+  Apache, execute it. The policy now comes from the owning field
+  (`UploadPolicy`): only upload-type fields accept files, only for an
+  item of the field's own category, and only `gif`, `jpg`, `jpeg`,
+  `png`, `webp`, `pdf`, `zip` with matching sniffed content. A field's
+  `acceptedExtensions` config can narrow that set, never widen it. Names
+  with a script extension in any position (`shell.php.jpg`) are refused.
+- **`public/.htaccess` refuses script-like names under `uploads/`.**
+  Defence in depth for Apache, matching what the Docker nginx config
+  already did for `.php`. After upgrading, check existing installs once:
+  `find public/uploads -iname '*.php*' -o -iname '*.phtml' -o -iname '*.phar'`
+  should print nothing.
+- **Failed logins are counted server-side.** The counter lived in the
+  session, so a client that started a fresh session for every guess
+  never reached the lockout. Attempts are now stored in the database
+  (`scriptor_login_attempts`, created on first use), per client address
+  (IPv6 by /64) and per account name. The address locks after
+  `maxFailedAccessAttempts`, the account after four times that across
+  all addresses, both for `accessLockoutDuration` minutes. Attempts are
+  counted before the password is checked, so parallel requests cannot
+  exceed the limit.
+- **The client address is `REMOTE_ADDR` only.** `X-Forwarded-For` and
+  `Client-IP` are client-controlled and are no longer read by the login
+  code. Behind a reverse proxy, resolve the real client address in the
+  web server: the Docker nginx config now does this with `real_ip` for
+  private-range peers; on Apache use `mod_remoteip`. Without it, all
+  visitors share the proxy's address and one lockout applies to all.
+- **The session id is regenerated on login.**
+
 ## 2.2.0 (2026-06-01) — Docker plugin installs + privacy hardening
 
 Install non-Packagist plugins into the Docker image, stop leaking

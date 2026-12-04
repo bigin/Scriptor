@@ -29,7 +29,7 @@ $i18n = [
 	'settings_page_text' => 'The default settings are stored in the <mark class="uk-text-nowrap">data/settings/scriptor-config.php</mark> file.<br><br>IMPORTANT: If you wish to retain your configuration permanently, you can make modifications to the <mark class="uk-text-nowrap">custom.scriptor-config.php</mark> file, which is also located in the same directory. Prior to use, please remember to rename the file to <mark class="nowrap">custom.scriptor-config.php</mark> (without the <mark></mark> prefix/underscore).',
 	'profile_menu' => 'Profile',
 	'error_login' => 'The username or password you entered is incorrect. You have [[count]] more attempts.',
-	'error_max_login_attempts' => "You've reached the maximum login attempts. Exit your browser and try again or try again in [[count]] minutes.",
+	'error_max_login_attempts' => "You've reached the maximum login attempts. Please try again in [[count]] minutes.",
 	'error_cookie' => 'The use of session cookie is mandatory.',
 	'error_module_not_found' => 'Error: Module <mark>[[module]]</mark> was not found.',
 	'error_module' => 'Module-Error',
