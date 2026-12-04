@@ -43,7 +43,7 @@ class Site
 {
     public string $siteUrl;
     public string $themeUrl;
-    public string $version = '2.2.0';
+    public string $version = '2.2.1';
     public ?Page $page = null;
     public UrlSegments $urlSegments;
     public Request $input;
