@@ -260,6 +260,15 @@ the plugin never lands in `vendor/`.
   proxy, let the web server resolve it (nginx `real_ip`, as the bundled
   Docker config does, or Apache `mod_remoteip`), otherwise every
   visitor counts as the proxy.
+- Docker hosts without IPv6 on the container network: Docker's
+  userland proxy forwards IPv6 connections from the bridge gateway
+  (for example `172.18.0.1`), so the original address is lost before
+  any web server sees it and no `real_ip` setting can restore it. All
+  IPv6 visitors then share one login bucket: guessing stays blocked,
+  but five failed attempts over IPv6 lock the editor login for every
+  IPv6 visitor until the lockout expires. Enable IPv6 on the Docker
+  network to get real addresses. To lift a lockout by hand, run
+  `DELETE FROM scriptor_login_attempts` against `data/imanager.db`.
 - Editor uploads are limited to images, PDF and ZIP, checked by
   extension and content on the server. `public/.htaccess` additionally
   refuses script-like file names under `uploads/`.
