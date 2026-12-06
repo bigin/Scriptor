@@ -531,7 +531,7 @@ class BasicTheme extends Site
     public function contactAction(): void
     {
         $email = $this->input->postString('replyto');
-        $name  = $this->input->postString('name');
+        $name  = trim(str_replace(["\r", "\n", "\0"], '', $this->input->postString('name')));
         $body  = $this->input->postString('text');
         if ($email === '' || $name === '' || $body === '') {
             $this->jsonResponse([
