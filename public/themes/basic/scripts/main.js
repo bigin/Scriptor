@@ -92,27 +92,42 @@ const basicMethods = {
 };
 
 (function(bm) {
+	// The CSRF token is tied to a session, and asking for it sets the
+	// session cookie. It is therefore requested on first use of a form,
+	// not on page load: visitors who only read get no cookie.
+	let tokenRequest = null;
+	function loadToken() {
+		if(tokenRequest) return tokenRequest;
+		const loader = document.querySelector(".token-loader");
+		if(!loader) return Promise.resolve();
+		let fData = new FormData();
+		fData.append("formAction", loader.getAttribute("token-loader-url"));
+		fData.append("formMethod", "post");
+		fData.append("action", "loadToken");
+		tokenRequest = submit(fData, 'placeToken').catch(e => {
+			tokenRequest = null;
+			throw e;
+		});
+		return tokenRequest;
+	}
+
 	// Replace sending all forms with a custom method
 	const forms = [].slice.call(document.querySelectorAll(".scriptor-forms"));
 	forms.forEach(item => {
-		item.addEventListener("submit", e  => {
+		const needsToken = item.querySelector(".token-loader") !== null;
+		if(needsToken) {
+			item.addEventListener("focusin", () => { loadToken().catch(() => {}); }, { once: true });
+		}
+		item.addEventListener("submit", async e  => {
 			e.preventDefault();
+			// Covers a submit that arrives before the token did.
+			if(needsToken) await loadToken();
 			let fData = new FormData(item);
 			fData.append("formAction", item.action);
 			fData.append("formMethod", item.method);
 			fData.append("action", fData.get("actionName"));
 			submit(fData, fData.get("function"));
 		});
-		
-	});
-
-	const token_loader = [].slice.call(document.querySelectorAll(".token-loader"));
-	token_loader.forEach(item => {
-		let fData = new FormData();
-		fData.append("formAction", item.getAttribute("token-loader-url"));
-		fData.append("formMethod", "post");
-		fData.append("action", "loadToken");
-		submit(fData, 'placeToken');
 	});
 
 	// Submit forms

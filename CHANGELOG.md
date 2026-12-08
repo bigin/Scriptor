@@ -1,5 +1,44 @@
 # Changelog
 
+## 2.2.3 (2026-12-08) — Security: CSRF check on the basic theme forms
+
+Hardening for the bundled `basic` theme, found while reviewing the
+2.2.2 fix against Scriptor 1.x. Recommended for installs that use the
+theme's contact or subscribe form. No breaking changes since 2.2.2.
+
+### Security
+
+- **The `basic` theme checks a CSRF token on its contact and subscribe
+  forms again.** Scriptor 1.x did; the 2.x port answered `loadToken`
+  with empty placeholders and never checked. The token is issued per
+  visitor session by the `loadToken` action, checked by both form
+  actions, and replaced after a successful submission. Honours
+  `protectCSRF` from `scriptor-config.php`. Requesting a token opens a
+  session and sets the `IMSESSID` cookie, so `main.js` asks for it on
+  first use of a form (focus or submit), not on page load. Visitors
+  who only read still get no cookie.
+- **The contact form runs name and message through the sanitizer.**
+  `text()` for the name (as in 1.x, replacing the hand-written filter
+  from 2.2.2, and additionally dropping `"`, `<` and `>`), `multiline()`
+  for the message.
+
+### Added
+
+- `Site::csrf()` returns the CSRF token service for theme forms and
+  opens the session on first use.
+
+### Upgrade
+
+- Nothing to do for installs that use the `basic` theme as shipped.
+  `protectCSRF` in `scriptor-config.php` (default `true`) switches the
+  check off if needed.
+- Sites that copied `themes/basic/lib/Basic.php` into their own theme
+  need to carry the changes over by hand. A copied `main.js` keeps
+  working unchanged; it loads the token on page load, so those pages
+  set the session cookie for every visitor with JavaScript.
+- Custom scripts that post to the `contact` or `subscribe` action must
+  first call `loadToken` and send `tokenName` / `tokenValue` along.
+
 ## 2.2.2 (2026-12-08) — Security: contact form header injection
 
 One security fix for the bundled `basic` theme. Upgrading is

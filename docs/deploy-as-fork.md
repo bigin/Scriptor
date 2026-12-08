@@ -70,7 +70,7 @@ updates forward.
 
 ```bash
 git fetch upstream
-git merge upstream/v2.2.2        # prefer a tag over bleeding `master`
+git merge upstream/v2.2.3        # prefer a tag over bleeding `master`
 # rebuild + smoke locally, then:
 git push origin master
 ```
