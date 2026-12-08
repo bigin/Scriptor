@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.2.3 (2026-12-08) — Security: CSRF check on the basic theme forms
+
+Hardening for the bundled `basic` theme, found while reviewing the
+2.2.2 fix against Scriptor 1.x. Recommended for installs that use the
+theme's contact or subscribe form. No breaking changes since 2.2.2.
 
 ### Security
 
@@ -22,6 +26,18 @@
 
 - `Site::csrf()` returns the CSRF token service for theme forms and
   opens the session on first use.
+
+### Upgrade
+
+- Nothing to do for installs that use the `basic` theme as shipped.
+  `protectCSRF` in `scriptor-config.php` (default `true`) switches the
+  check off if needed.
+- Sites that copied `themes/basic/lib/Basic.php` into their own theme
+  need to carry the changes over by hand. A copied `main.js` keeps
+  working unchanged; it loads the token on page load, so those pages
+  set the session cookie for every visitor with JavaScript.
+- Custom scripts that post to the `contact` or `subscribe` action must
+  first call `loadToken` and send `tokenName` / `tokenValue` along.
 
 ## 2.2.2 (2026-12-08) — Security: contact form header injection
 
