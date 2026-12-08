@@ -22,6 +22,12 @@ class BasicTheme extends Site
 {
     public const VERSION = '2.0.0';
 
+    /**
+     * One fixed token name for all public forms, so the frontend takes a
+     * single slot in the session's token store (shared with the editor).
+     */
+    private const CSRF_TOKEN_NAME = 'basic_forms';
+
     /** @var array<string, string> */
     private array $tpls;
 
@@ -513,12 +519,63 @@ class BasicTheme extends Site
 
     private function renderCsrfFields(bool $populate = true): string
     {
-        // CSRF infrastructure ist 14c-1 (auth module). For 14b-2 we render
-        // empty placeholders so the form markup stays valid.
+        // Always empty in the markup: the page may be served from the
+        // output cache, and a token belongs to one visitor's session.
+        // `main.js` fills the fields through the `loadToken` action.
         unset($populate);
         return $this->templateParser->render($this->tpls['csrf_token_fields'], [
             'NAME'  => '',
             'VALUE' => '',
+        ]);
+    }
+
+    /* --------------------------------------------------------------- *
+     * CSRF for the public forms (contact, subscribe)
+     * --------------------------------------------------------------- */
+
+    private function csrfEnabled(): bool
+    {
+        return (bool) ($this->config['protectCSRF'] ?? true);
+    }
+
+    /**
+     * Token pair for the JSON responses; `main.js` writes it into the
+     * hidden `tokenName` / `tokenValue` fields of every form.
+     *
+     * @return array{tokenName: string, tokenValue: string}
+     */
+    private function csrfPayload(bool $rotate = false): array
+    {
+        if (! $this->csrfEnabled()) {
+            return ['tokenName' => '', 'tokenValue' => ''];
+        }
+        $csrf = $this->csrf();
+        return [
+            'tokenName'  => self::CSRF_TOKEN_NAME,
+            'tokenValue' => $rotate
+                ? $csrf->rotate(self::CSRF_TOKEN_NAME)
+                : $csrf->token(self::CSRF_TOKEN_NAME),
+        ];
+    }
+
+    /**
+     * Ends the request with an error message and a usable token when the
+     * posted one does not match the visitor's session.
+     */
+    private function assertCsrf(): void
+    {
+        if (! $this->csrfEnabled()) {
+            return;
+        }
+        $valid = $this->input->postString('tokenName') === self::CSRF_TOKEN_NAME
+            && $this->csrf()->validate(self::CSRF_TOKEN_NAME, $this->input->postString('tokenValue'));
+        if ($valid) {
+            return;
+        }
+        $this->jsonResponse([
+            'msgs' => $this->dumpMessages(['danger' => $this->themeConfig['msgs']['csrf_token_mismatch']
+                ?? 'Invalid or missing CSRF token. Please reload the page and try again.']),
+            'csrf' => $this->csrfPayload(),
         ]);
     }
 
@@ -530,9 +587,16 @@ class BasicTheme extends Site
 
     public function contactAction(): void
     {
+        $this->assertCsrf();
         $email = $this->input->postString('replyto');
-        $name  = trim(str_replace(["\r", "\n", "\0"], '', $this->input->postString('name')));
-        $body  = $this->input->postString('text');
+        // The name ends up in the From: header. text() drops control
+        // characters and folds line breaks into spaces, so it cannot add
+        // headers; the address delimiters are removed so it cannot pose
+        // as a second mailbox either.
+        $name  = trim(str_replace(['"', '<', '>'], '', $this->sanitizer->text(
+            $this->input->postString('name'),
+        )));
+        $body  = $this->sanitizer->multiline($this->input->postString('text'));
         if ($email === '' || $name === '' || $body === '') {
             $this->jsonResponse([
                 'msgs' => $this->dumpMessages(['danger' => $this->themeConfig['msgs']['empty_mandatory_fields'] ?? 'Empty fields']),
@@ -566,21 +630,21 @@ class BasicTheme extends Site
         $this->jsonResponse([
             'success' => true,
             'msgs'    => $this->dumpMessages(['success' => $this->themeConfig['msgs']['email_received'] ?? 'Sent']),
+            'csrf'    => $this->csrfPayload(rotate: true),
         ]);
     }
 
     public function loadTokenAction(): void
     {
-        // CSRF arrives in 14c-1; until then return empty placeholders so
-        // the JS subscribe/contact forms keep posting without errors.
         $this->jsonResponse([
             'success' => true,
-            'csrf'    => ['tokenName' => '', 'tokenValue' => ''],
+            'csrf'    => $this->csrfPayload(),
         ]);
     }
 
     public function subscribeAction(): void
     {
+        $this->assertCsrf();
         $email = $this->sanitizer->email($this->input->postString('email'));
         if ($email === null || $email === '') {
             $this->jsonResponse([
@@ -609,6 +673,7 @@ class BasicTheme extends Site
             $this->jsonResponse([
                 'success' => true,
                 'msgs'    => $this->dumpMessages(['success' => $msg]),
+                'csrf'    => $this->csrfPayload(rotate: true),
             ]);
             return;
         }
@@ -669,6 +734,7 @@ class BasicTheme extends Site
     private function jsonResponse(array $payload): never
     {
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
         echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         exit;
     }

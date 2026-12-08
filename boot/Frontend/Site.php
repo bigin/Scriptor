@@ -8,6 +8,7 @@ use Imanager\Cache\FilesystemCache;
 use Imanager\Files\FileStorage;
 use Imanager\Files\ImageProcessor;
 use Imanager\Http\Request;
+use Imanager\Http\Csrf;
 use Imanager\Http\SessionStore;
 use Imanager\Http\UrlSegments;
 use Imanager\Storage\FileRepository;
@@ -496,6 +497,18 @@ class Site
             );
         }
         return $items;
+    }
+
+    /**
+     * CSRF token service for theme forms. Opens the session lazily, the
+     * same way {@see flashMsg()} does: a theme that never asks for a
+     * token keeps the public site cookie-free. Call it before any output
+     * is sent, since opening the session sets a cookie.
+     */
+    public function csrf(): Csrf
+    {
+        self::ensureSessionStarted();
+        return $this->container->get(Csrf::class);
     }
 
     private static function detectSiteUrl(): string
