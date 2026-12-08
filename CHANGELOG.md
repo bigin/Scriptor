@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.2.2 (2026-12-08) — Security: contact form header injection
+
+One security fix for the bundled `basic` theme. Upgrading is
+recommended for installs that use the theme's contact form with a
+working `mail()` setup. No breaking changes since 2.2.1.
+
+### Security
+
+- **The contact form strips line breaks from the sender name.** The
+  `basic` theme's `contactAction()` put the posted `name` into the
+  `From:` header unfiltered. A name containing CR/LF could add mail
+  headers of its own (`Bcc:` and the like) and turn the form into a
+  relay for unsolicited mail. Carriage returns, line feeds and NUL
+  bytes are now removed before the header is built. The address was
+  not affected; it is validated before use. Reported and fixed by
+  Peter Wilfahrt ([p-w](https://github.com/p-w)) in #131.
+
+### Upgrade
+
+Sites that copied `themes/basic/lib/Basic.php` into their own theme
+need to apply the same one-line change to `contactAction()` there.
+
 ## 2.2.1 (2026-12-04) — Security: upload allow-list + login throttling
 
 Security fixes for the two findings reported in #128. Upgrading is
